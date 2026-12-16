@@ -2,7 +2,7 @@ module github.com/LukasSelin/zarr/zstd
 
 go 1.25
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	github.com/LukasSelin/zarr v0.4.0
