@@ -15,11 +15,12 @@ permissions:
 env:
   # Each job that runs per module takes its Go from that module's go.mod: the
   # toolchain line, a patch release rather than 1.26.x, because govulncheck
-  # reports the standard library too. Every module builds with go1.26.12,
-  # where the net/http findings govulncheck had against 1.26.11
-  # (GO-2026-7049, GO-2026-7051, GO-2026-7052) are fixed; Go 1.25 gets no
-  # more fixes now that 1.27 is out. The go line, the oldest Go a module asks
-  # of whoever imports it, is left where the module's dependencies put it.
+  # reports the standard library too. Every module builds with the newest
+  # patch release of Go 1.26, which dependabot-tidy.yml moves each module to
+  # on Dependabot's pull requests (`make update-go`), as Dependabot itself
+  # does not; Go 1.25 gets no more fixes now that 1.27 is out. The go line,
+  # the oldest Go a module asks of whoever imports it, is left where the
+  # module's dependencies put it.
   # The tidy job, which runs every module in one go, lets Go fetch each
   # module's toolchain.
   # The fuzz job alone runs a newer Go. Before 1.27 the fuzzer sometimes
