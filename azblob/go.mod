@@ -2,7 +2,7 @@ module github.com/LukasSelin/zarr/azblob
 
 go 1.26.0
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.24.1
