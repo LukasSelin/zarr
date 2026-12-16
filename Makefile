@@ -8,7 +8,7 @@ FUZZTIME ?= 30s
 # Tracked and new-but-not-yet-committed alike, ignored files left out.
 GOFILES = $(shell git ls-files --cached --others --exclude-standard '*.go')
 
-.PHONY: all check test race lint vuln published tidy tidy-check fmt fmt-check fuzz tools clean
+.PHONY: all check test race lint vuln published tidy tidy-check update-go fmt fmt-check fuzz tools clean
 
 ## check: what CI checks, in the order it fails fastest
 check: fmt-check lint test published vuln
@@ -53,6 +53,13 @@ tidy:
 tidy-check: tidy
 	@git diff --exit-code -- '*go.mod' '*go.sum' \
 	    || { echo "go.mod or go.sum was not tidy: commit the change above"; exit 1; }
+
+## update-go: what Dependabot cannot do, and what dependabot-tidy.yml does on
+## each of its pull requests: every toolchain line to the newest patch release
+## of its Go minor, every requirement with a vulnerability govulncheck finds
+## called to the version that fixes it, then go mod tidy every module
+update-go:
+	@bash scripts/update-go.sh $(MODULES)
 
 ## fmt: gofmt every Go file in place
 fmt:

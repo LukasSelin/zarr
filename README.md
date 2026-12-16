@@ -516,6 +516,7 @@ data as well, which no codec compresses.
 | `make vuln` | govulncheck, against the modules and the standard library of the Go each `toolchain` line names |
 | `make fuzz` | each fuzz target for `FUZZTIME`, 30s by default |
 | `make tidy` | `go mod tidy` in each module |
+| `make update-go` | each `toolchain` line to the newest patch release of its Go minor, each requirement with a vulnerability the code calls to the version that fixes it, then `make tidy` |
 | `make published` | `s3`, `gcs`, `azblob` and `zstd` built and tested as a consumer gets them: without their `replace`, against the tag of the core they require |
 
 `gcs`, `azblob` and `zstd` keep a `replace` of the core with the directory above them,
@@ -543,7 +544,7 @@ what it touched while it did.
 
 govulncheck reports the standard library as well as the modules, so a Go
 toolchain behind on its patch releases shows up as a finding of its own.
-Each `go.mod` asks for `go1.26.12` by its `toolchain` line. CI builds,
+Each `go.mod` asks for a patch release of Go 1.26 by its `toolchain` line. CI builds,
 tests and scans each module with that Go, and `make vuln` scans with it
 whatever Go is installed, so the standard library reported is the one CI
 builds with. Go 1.25 gets no more fixes now that 1.27 is out. The
@@ -554,6 +555,23 @@ before it, the fuzzer can fail a run that found nothing
 ([golang/go#75804](https://github.com/golang/go/issues/75804)). CI runs the scan weekly as well as
 on every push, because a vulnerability is usually published long after the
 code that has it was written.
+
+Dependabot keeps what each module requires current, but not the
+`toolchain` line ([dependabot/dependabot-core#9527](https://github.com/dependabot/dependabot-core/issues/9527)),
+nor a module required only indirectly, such as `golang.org/x/net` under the
+cloud SDKs. When either has a fix the repository has not taken, govulncheck
+fails every pull request, whatever it changes. So on each pull request
+Dependabot opens, `.github/workflows/dependabot-tidy.yml` runs
+`make update-go` and pushes what it changes: the toolchain line to the
+newest patch release of its Go minor, a requirement with a vulnerability
+the code calls to the version that fixes it, and `go mod tidy` over every
+module, which pycompare needs whenever `s3` or `zstd` moves. A new Go minor,
+or a vulnerability with no fix yet, is left to a person; the log says which.
+That push starts CI on its own only if the Dependabot secret
+`DEPENDABOT_TIDY_TOKEN` holds a fine-grained token with read-and-write
+Contents on this repository. Without it the push is made with
+`GITHUB_TOKEN`, and CI waits for "Approve workflows to run" on the pull
+request.
 
 The linters beyond the default set are chosen for what breaks rather than
 for taste: `bodyclose`, `contextcheck`, `errorlint`, `gosec`, `makezero`,

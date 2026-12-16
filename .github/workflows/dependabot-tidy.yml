@@ -1,12 +1,27 @@
 name: dependabot tidy
 
-# pycompare builds s3 and zstd from this repository by replace, so when
-# Dependabot bumps aws-sdk in /s3 or klauspost/compress in /zstd, what
-# pycompare requires goes up too. Dependabot edits only the directory it
-# bumps, so its pull request fails the tidy job in ci.yml, and pycompare's
-# build, lint, scan and test with it, on a go.sum that lacks the new versions.
-# This runs `make tidy` on Dependabot's branch, the same go mod tidy over
-# every module that the tidy job checks, and pushes what it changes.
+# Brings what Dependabot opens up to what ci.yml checks, and pushes what that
+# changes to Dependabot's branch. Two things fail a Dependabot pull request
+# that the bump itself did not cause:
+#
+# - pycompare builds s3 and zstd from this repository by replace, so when
+#   Dependabot bumps aws-sdk in /s3 or klauspost/compress in /zstd, what
+#   pycompare requires goes up too. Dependabot edits only the directory it
+#   bumps, so its pull request fails the tidy job in ci.yml, and pycompare's
+#   build, lint, scan and test with it, on a go.sum that lacks the new
+#   versions.
+# - govulncheck is required, and it fails every pull request, whatever it
+#   bumps, once a Go patch release or a module required only indirectly
+#   (golang.org/x/net under the cloud SDKs) has a fix the repository has not
+#   taken. Dependabot moves neither the toolchain line nor an indirect
+#   requirement.
+#
+# scripts/update-go.sh (`make update-go`) does both: each module's toolchain
+# line to the newest patch release of its Go minor, each requirement with a
+# vulnerability the code calls to the version that fixes it, and go mod tidy
+# over every module, the same tidy the tidy job checks. What it cannot fix
+# (no fix yet, or a fix only in a newer Go minor) it says in the log, and
+# ci.yml still fails on.
 #
 # Listing /pycompare in dependabot.yml would not be enough. pycompare requires
 # klauspost/compress only indirectly, and Dependabot leaves indirect
@@ -14,11 +29,11 @@ name: dependabot tidy
 # only if Dependabot works it out against the s3 it has just bumped, which
 # nothing here can check before it happens.
 
+# Every pull request, not only one that touches a go.mod: govulncheck runs on
+# all of them, so a GitHub Actions bump needs a toolchain that has moved as
+# much as a module bump does.
 on:
   pull_request:
-    paths:
-      - "**/go.mod"
-      - "**/go.sum"
 
 permissions:
   contents: read
@@ -61,25 +76,34 @@ jobs:
           cache-dependency-path: "**/go.sum"
       # MODULES in the Makefile, in the order ci.yml tidies them: each module
       # after the ones it replaces, so one pass is enough.
-      - name: go mod tidy every module
+      - name: bring every module up to date and tidy it
         env:
           GOTOOLCHAIN: auto
-        run: make tidy
+          UPDATE_GO_SUMMARY: ${{ runner.temp }}/update-go.txt
+        run: make update-go
       # Dependabot stops rebasing a pull request once someone else has pushed
       # to it, unless their commit message says [dependabot skip]. With it,
       # Dependabot goes on rebasing and force-pushes over this commit, and its
       # push starts this workflow again.
-      - name: push what tidy changed
+      - name: push what changed
         env:
           BRANCH: ${{ github.head_ref }}
+          SUMMARY: ${{ runner.temp }}/update-go.txt
+          HAS_TOKEN: ${{ secrets.DEPENDABOT_TIDY_TOKEN != '' }}
         run: |
           git add -A -- '*go.mod' '*go.sum'
           if git diff --cached --quiet; then
-            echo "every module was already tidy"
+            echo "every module was already tidy and up to date"
             exit 0
+          fi
+          body="Dependabot bumped a dependency. The modules that build it by replace now require what it requires, and each module is on what govulncheck asks for."
+          if [ -s "$SUMMARY" ]; then
+            body="$body"$'\n\n'"$(cat "$SUMMARY")"
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -q -m "[dependabot skip] go mod tidy every module" \
-            -m "Dependabot bumped one module. The modules that build it by replace now require what it requires."
+          git commit -q -m "[dependabot skip] go mod tidy every module" -m "$body"
           git push origin "HEAD:$BRANCH"
+          if [ "$HAS_TOKEN" != true ]; then
+            echo "::warning title=CI needs approving::Pushed with GITHUB_TOKEN, so ci.yml waits for \"Approve workflows to run\" on this pull request. Set the Dependabot secret DEPENDABOT_TIDY_TOKEN (a fine-grained token with read-and-write Contents on this repository) and it starts on its own."
+          fi
